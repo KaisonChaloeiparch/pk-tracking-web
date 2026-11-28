@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <title>PTD - PK Production & Allocation Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-100 font-sans">
+    <div class="max-w-7xl mx-auto p-6">
+        <!-- Header -->
+        <div class="bg-white rounded-xl shadow-sm p-6 mb-6 flex flex-wrap justify-between items-center gap-4">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-800">ระบบคัดแยกและติดตามสถานะงานเข้าProcess PK</h1>
+                <p class="text-sm text-slate-500">แผนก PTD | แยกประเภทสินค้า (7110, 711D, 711C, 711A) และปลายทาง (ขาย / เก็บ FG / ส่ง PC)</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <input type="month" id="reportMonth" value="2026-11" class="border rounded-lg px-3 py-2 text-sm">
+                <input type="file" id="excelFile" accept=".xlsx,.xls" class="text-sm file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer">
+                <button onclick="uploadFile()" class="bg-emerald-600 text-white px-5 py-2 rounded-lg font-medium hover:bg-emerald-700">ประมวลผล</button>
+            </div>
+        </div>
+
+        <!-- KPI Summary Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+            <div class="bg-white p-5 rounded-xl shadow-sm border-l-4 border-slate-600">
+                <div class="text-sm text-slate-500">งานเข้าทั้งหมด (Total Lots)</div>
+                <div id="kpiTotal" class="text-3xl font-bold text-slate-800 mt-1">0</div>
+                <div id="kpiTotalQty" class="text-xs text-slate-400 mt-1">0 ชิ้น</div>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border-l-4 border-emerald-500">
+                <div class="text-sm text-emerald-600 font-medium">งานขาย (Due Date + Oversea)</div>
+                <div id="kpiSale" class="text-3xl font-bold text-emerald-700 mt-1">0</div>
+                <div id="kpiSaleDetail" class="text-xs text-slate-500 mt-1">Due: 0 | Oversea: 0</div>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border-l-4 border-blue-500">
+                <div class="text-sm text-blue-600 font-medium">งานเก็บ FG (Next Month)</div>
+                <div id="kpiFg" class="text-3xl font-bold text-blue-700 mt-1">0</div>
+                <div id="kpiFgQty" class="text-xs text-slate-500 mt-1">0 ชิ้น</div>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border-l-4 border-amber-500">
+                <div class="text-sm text-amber-600 font-medium">งานเก็บ PC (Sublot)</div>
+                <div id="kpiPc" class="text-3xl font-bold text-amber-700 mt-1">0</div>
+                <div id="kpiPcQty" class="text-xs text-slate-500 mt-1">0 ชิ้น</div>
+            </div>
+        </div>
+
+        <!-- Chart & Breakdown -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+            <div class="bg-white p-6 rounded-xl shadow-sm lg:col-span-2">
+                <h2 class="font-bold text-slate-700 mb-4">สัดส่วนงานขาย vs งานเก็บ แยกตามรหัสสินค้า (Lots)</h2>
+                <canvas id="sectChart" height="110"></canvas>
+            </div>
+            <div class="bg-white p-6 rounded-xl shadow-sm">
+                <h2 class="font-bold text-slate-700 mb-4">สรุปตามประเภทสินค้า</h2>
+                <div id="sectSummaryList" class="space-y-3 text-sm">
+                    <p class="text-slate-400">กรุณาอัปโหลดไฟล์ Excel เพื่อดูสรุป</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filters & Table -->
+        <div class="bg-white rounded-xl shadow-sm p-6">
+            <div class="flex flex-wrap gap-3 mb-4 justify-between">
+                <div class="flex flex-wrap gap-2">
+                    <select id="filterAction" onchange="renderTable()" class="border rounded-lg px-3 py-2 text-sm">
+                        <option value="ALL">ทุกสถานะ (ขาย + เก็บ)</option>
+                        <option value="SALE">เฉพาะงานขาย (SALE)</option>
+                        <option value="STORAGE">เฉพาะงานเก็บ (STORAGE)</option>
+                    </select>
+                    <select id="filterSub" onchange="renderTable()" class="border rounded-lg px-3 py-2 text-sm">
+                        <option value="ALL">ทุกหมวดย่อย</option>
+                        <option value="DUE_DATE">ขาย: ตาม Due Date</option>
+                        <option value="OVERSEA">ขาย: Oversea (155/199/555)</option>
+                        <option value="NEXT_MONTH_FG">เก็บ: Next Month (เข้า FG)</option>
+                        <option value="SUBLOT_PC">เก็บ: Sublot (ส่ง PC)</option>
+                    </select>
+                    <select id="filterSect" onchange="renderTable()" class="border rounded-lg px-3 py-2 text-sm">
+                        <option value="ALL">ทุกประเภทสินค้า (SECT)</option>
+                        <option value="7110">7110 - Tool</option>
+                        <option value="711D">711D - Die</option>
+                        <option value="711C">711C - Grindingstone</option>
+                        <option value="711A">711A - Bit</option>
+                    </select>
+                </div>
+                <input type="text" id="searchLot" onkeyup="renderTable()" placeholder="ค้นหา Lot No. / ลูกค้า / ชื่องาน..." class="border rounded-lg px-3 py-2 text-sm w-64">
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-sm">
+                    <thead>
+                        <tr class="bg-slate-100 text-slate-600 border-b">
+                            <th class="p-3">Lot No.</th>
+                            <th class="p-3">ประเภท (SECT)</th>
+                            <th class="p-3">ชื่องาน (NAME)</th>
+                            <th class="p-3">ลูกค้า (CUST)</th>
+                            <th class="p-3 text-right">จำนวน (Qty)</th>
+                            <th class="p-3">Due Date</th>
+                            <th class="p-3">หมวดหมู่</th>
+                            <th class="p-3">ปลายทาง</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody" class="divide-y"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let allData = [];
+        let chartInstance = null;
+
+        async function uploadFile() {
+            const fileInput = document.getElementById('excelFile');
+            if (!fileInput.files.length) return alert('กรุณาเลือกไฟล์ Excel ก่อนครับ');
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            formData.append('reportMonth', document.getElementById('reportMonth').value);
+
+            const res = await fetch('/api/upload', { method: 'POST', body: formData });
+            const result = await res.json();
+            if (result.success) {
+                allData = result.data;
+                updateDashboard();
+            } else {
+                alert('เกิดข้อผิดพลาด: ' + result.message);
+            }
+        }
+
+        function updateDashboard() {
+            const sale = allData.filter(d => d.action_group === 'SALE');
+            const due = allData.filter(d => d.sub_category === 'DUE_DATE');
+            const oversea = allData.filter(d => d.sub_category === 'OVERSEA');
+            const fg = allData.filter(d => d.sub_category === 'NEXT_MONTH_FG');
+            const pc = allData.filter(d => d.sub_category === 'SUBLOT_PC');
+
+            const sumQty = arr => arr.reduce((s, x) => s + x.qty, 0).toLocaleString();
+
+            document.getElementById('kpiTotal').innerText = allData.length.toLocaleString();
+            document.getElementById('kpiTotalQty').innerText = sumQty(allData) + ' ชิ้น';
+            document.getElementById('kpiSale').innerText = sale.length.toLocaleString();
+            document.getElementById('kpiSaleDetail').innerText = `Due Date: ${due.length.toLocaleString()} | Oversea: ${oversea.length.toLocaleString()}`;
+            document.getElementById('kpiFg').innerText = fg.length.toLocaleString();
+            document.getElementById('kpiFgQty').innerText = sumQty(fg) + ' ชิ้น';
+            document.getElementById('kpiPc').innerText = pc.length.toLocaleString();
+            document.getElementById('kpiPcQty').innerText = sumQty(pc) + ' ชิ้น';
+
+            renderChart();
+            renderTable();
+        }
+
+        function renderChart() {
+            const sects = ['7110', '711D', '711C', '711A'];
+            const labels = ['7110 (Tool)', '711D (Die)', '711C (Grindingstone)', '711A (Bit)'];
+
+            const dueCounts = sects.map(s => allData.filter(d => d.sect_code === s && d.sub_category === 'DUE_DATE').length);
+            const overseaCounts = sects.map(s => allData.filter(d => d.sect_code === s && d.sub_category === 'OVERSEA').length);
+            const fgCounts = sects.map(s => allData.filter(d => d.sect_code === s && d.sub_category === 'NEXT_MONTH_FG').length);
+            const pcCounts = sects.map(s => allData.filter(d => d.sect_code === s && d.sub_category === 'SUBLOT_PC').length);
+
+            if (chartInstance) chartInstance.destroy();
+            chartInstance = new Chart(document.getElementById('sectChart'), {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [
+                        { label: 'ขาย: Due Date', data: dueCounts, backgroundColor: '#10b981' },
+                        { label: 'ขาย: Oversea', data: overseaCounts, backgroundColor: '#059669' },
+                        { label: 'เก็บ: FG (Next Month)', data: fgCounts, backgroundColor: '#3b82f6' },
+                        { label: 'เก็บ: PC (Sublot)', data: pcCounts, backgroundColor: '#f59e0b' }
+                    ]
+                },
+                options: { responsive: true, scales: { x: { stacked: false }, y: { beginAtZero: true } } }
+            });
+
+            document.getElementById('sectSummaryList').innerHTML = sects.map((s, i) => {
+                const total = allData.filter(d => d.sect_code === s).length;
+                return `<div class="p-3 bg-slate-50 rounded-lg flex justify-between items-center">
+                    <div><span class="font-bold text-slate-700">${labels[i]}</span><div class="text-xs text-slate-500">ขาย: ${dueCounts[i]+overseaCounts[i]} | เก็บ: ${fgCounts[i]+pcCounts[i]}</div></div>
+                    <span class="text-lg font-bold text-slate-800">${total}</span>
+                </div>`;
+            }).join('');
+        }
+
+        function renderTable() {
+            const fAction = document.getElementById('filterAction').value;
+            const fSub = document.getElementById('filterSub').value;
+            const fSect = document.getElementById('filterSect').value;
+            const q = document.getElementById('searchLot').value.toLowerCase();
+
+            const filtered = allData.filter(d => {
+                if (fAction !== 'ALL' && d.action_group !== fAction) return false;
+                if (fSub !== 'ALL' && d.sub_category !== fSub) return false;
+                if (fSect !== 'ALL' && d.sect_code !== fSect) return false;
+                if (q && !d.lot_no.toLowerCase().includes(q) && !d.cust_code.toLowerCase().includes(q) && !d.part_name.toLowerCase().includes(q)) return false;
+                return true;
+            });
+
+            const badgeMap = {
+                'DUE_DATE': 'bg-emerald-100 text-emerald-800',
+                'OVERSEA': 'bg-teal-100 text-teal-800',
+                'NEXT_MONTH_FG': 'bg-blue-100 text-blue-800',
+                'SUBLOT_PC': 'bg-amber-100 text-amber-800'
+            };
+
+            document.getElementById('tableBody').innerHTML = filtered.slice(0, 200).map(d => `
+                <tr class="hover:bg-slate-50">
+                    <td class="p-3 font-mono font-medium">${d.lot_no}</td>
+                    <td class="p-3">${d.sect_code} (${d.sect_name})</td>
+                    <td class="p-3">${d.part_name}</td>
+                    <td class="p-3">${d.cust_code}</td>
+                    <td class="p-3 text-right">${d.qty.toLocaleString()}</td>
+                    <td class="p-3">${d.due_date || '-'}</td>
+                    <td class="p-3"><span class="px-2 py-1 rounded-full text-xs font-medium ${badgeMap[d.sub_category]}">${d.sub_category}</span></td>
+                    <td class="p-3 font-medium">${d.destination}</td>
+                </tr>
+            `).join('');
+        }
+    </script>
+</body>
+</html>
