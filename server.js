@@ -54,9 +54,7 @@ function parseExcelDate(val) {
     if (!val) return null;
     if (typeof val === 'number') {
         const d = XLSX.SSF.parse_date_code(val);
-        if (d.d <= 12) {
-            return `${d.y}-${String(d.d).padStart(2, '0')}-${String(d.m).padStart(2, '0')}`;
-        }
+        if (!d) return null;
         return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
     }
     if (typeof val === 'string' && val.includes('/')) {
@@ -85,7 +83,33 @@ function processWorkbook(buffer, reportMonth) {
     const workbook = XLSX.read(buffer, { type: 'buffer' });
     const sheetName = workbook.SheetNames[0];
     const sheet = workbook.Sheets[sheetName];
-    const rawRows = XLSX.utils.sheet_to_json(sheet, { range: 1 });
+    const sheetRows = XLSX.utils.sheet_to_json(sheet, {
+        header: 1,
+        range: 0,
+        blankrows: false,
+        defval: ''
+    });
+    const requiredHeaders = [
+        'TYPE', 'LOT_NO', 'ORDER', 'CLOSE_DATE', 'CUST', 'NAME',
+        'DO_NO', 'LASTGOOD_QTY', 'SECT', 'LAST_PROCESS', 'DUE_DATE', 'MAIN_LOT'
+    ];
+    const normalizeHeader = value => String(value).trim().toUpperCase();
+    const headerIndex = sheetRows.findIndex(values => {
+        const headers = values.map(normalizeHeader);
+        return requiredHeaders.every(header => headers.includes(header));
+    });
+    if (headerIndex === -1) {
+        throw new Error(`ไม่พบแถวหัวตารางที่มีคอลัมน์: ${requiredHeaders.join(', ')}`);
+    }
+    const headers = sheetRows[headerIndex].map(normalizeHeader);
+
+    const rawRows = sheetRows.slice(headerIndex + 1).map(values => {
+        const row = {};
+        headers.forEach((header, index) => {
+            if (header) row[header] = values[index];
+        });
+        return row;
+    });
 
     const knownMainLots = new Set(
         rawRows
@@ -187,12 +211,17 @@ async function saveProcessedBatch(fileName, reportMonth, data) {
                 r.close_date, r.due_date, r.action_group, r.sub_category, r.destination
             ]);
 
-            if (values.length > 0) {
-                await conn.query(sql, [values]);
+            const chunkSize = 100;
+            for (let i = 0; i < values.length; i += chunkSize) {
+                await conn.query(sql, [values.slice(i, i + chunkSize)]);
             }
             await conn.commit();
         } catch (dbErr) {
-            await conn.rollback();
+            try {
+                await conn.rollback();
+            } catch (rollbackErr) {
+                console.error('MySQL rollback failed:', rollbackErr.message);
+            }
             throw dbErr;
         } finally {
             conn.release();
